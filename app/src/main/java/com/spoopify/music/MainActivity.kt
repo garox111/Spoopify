@@ -1052,6 +1052,9 @@ private fun SpoopifyRoot(viewModel: MainViewModel) {
                                 FriendsScreen(
                                     authState = authState,
                                     socialState = socialState,
+                                    authIsBusy = jamState.isBusy,
+                                    authErrorMessage = jamState.errorMessage,
+                                    authInfoMessage = jamState.infoMessage,
                                     onSignIn = viewModel::signInJam,
                                     onSignUp = viewModel::signUpJam,
                                     onResendConfirmation = viewModel::resendJamConfirmation,

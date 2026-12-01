@@ -113,6 +113,7 @@ fun DesktopAuthGateCard(
     title: String,
     subtitle: String,
     authState: AuthUiState,
+    isBusy: Boolean = false,
     errorMessage: String?,
     infoMessage: String?,
     onSignIn: (String, String) -> Unit,
@@ -159,11 +160,11 @@ fun DesktopAuthGateCard(
                         errorMessage?.let { Text(it, color = palette.danger, style = MaterialTheme.typography.labelMedium) }
                         infoMessage?.let { Text(it, color = palette.success, style = MaterialTheme.typography.labelMedium) }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(enabled = verifyCode.isNotBlank(), onClick = { onVerifyEmail(authState.email, verifyCode) }, modifier = Modifier.weight(1f)) {
-                                Text("Verify")
+                            Button(enabled = !isBusy && verifyCode.isNotBlank(), onClick = { onVerifyEmail(authState.email, verifyCode) }, modifier = Modifier.weight(1f)) {
+                                Text(if (isBusy) "Working..." else "Verify")
                             }
-                            OutlinedButton(onClick = { onResendConfirmation(authState.email) }) { Text("Resend") }
-                            TextButton(onClick = onCancelConfirmation) { Text("Back") }
+                            OutlinedButton(enabled = !isBusy, onClick = { onResendConfirmation(authState.email) }) { Text("Resend") }
+                            TextButton(enabled = !isBusy, onClick = onCancelConfirmation) { Text("Back") }
                         }
                     }
 
@@ -201,14 +202,18 @@ fun DesktopAuthGateCard(
                         infoMessage?.let { Text(it, color = palette.success, style = MaterialTheme.typography.labelMedium) }
 
                         Button(
-                            enabled = email.isNotBlank() && password.length >= 6 && (!isSignUp || UsernameValidator.isValid(username)),
+                            enabled = !isBusy && email.isNotBlank() && password.length >= 6 && (!isSignUp || UsernameValidator.isValid(username)),
                             onClick = {
                                 if (isSignUp) onSignUp(email.trim(), password, username.trim())
                                 else onSignIn(email.trim(), password)
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(if (isSignUp) "Create Spoopify Account" else "Sign In")
+                            if (isBusy) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.onAccent)
+                            } else {
+                                Text(if (isSignUp) "Create Spoopify Account" else "Sign In")
+                            }
                         }
                     }
                 }
@@ -265,6 +270,7 @@ fun DesktopJamsRootScreen(
             title = "Sign In for Cross-Platform Jams",
             subtitle = "Listen together live across Spoopify Android & Spoopify Desktop with synchronized playback, queue, skip votes, and chat.",
             authState = authState,
+            isBusy = jamState.isBusy,
             errorMessage = jamState.errorMessage,
             infoMessage = jamState.infoMessage,
             onSignIn = onSignIn,

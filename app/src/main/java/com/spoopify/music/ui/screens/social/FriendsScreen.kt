@@ -102,6 +102,9 @@ import java.util.Locale
 fun FriendsScreen(
     authState: AuthUiState,
     socialState: SocialUiState,
+    authIsBusy: Boolean = false,
+    authErrorMessage: String? = null,
+    authInfoMessage: String? = null,
     onSignIn: (String, String) -> Unit,
     onSignUp: (String, String, String) -> Unit,
     onResendConfirmation: (String) -> Unit,
@@ -134,9 +137,9 @@ fun FriendsScreen(
         is AuthUiState.AwaitingEmailConfirmation -> {
             JamAuthGate(
                 authState = authState,
-                isBusy = socialState.isBusy,
-                errorMessage = socialState.errorMessage,
-                infoMessage = socialState.infoMessage,
+                isBusy = authIsBusy || socialState.isBusy,
+                errorMessage = authErrorMessage ?: socialState.errorMessage,
+                infoMessage = authInfoMessage ?: socialState.infoMessage,
                 onSignIn = onSignIn,
                 onSignUp = onSignUp,
                 onResendConfirmation = onResendConfirmation,

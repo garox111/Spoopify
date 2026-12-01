@@ -147,11 +147,23 @@ class SpoopifyPlaybackService : MediaSessionService() {
             ): Int {
                 val isExternal = session.isMediaNotificationController(controller) ||
                     controller.packageName != packageName
-                if (isExternal && playerCommand == Player.COMMAND_PLAY_PAUSE) {
+                if (isExternal) {
                     val jam = appContainer.jamManager
                     if (jam.isJamActive()) {
-                        playbackController.togglePlayPause()
-                        return SessionResult.RESULT_INFO_SKIPPED
+                        when (playerCommand) {
+                            Player.COMMAND_PLAY_PAUSE -> {
+                                playbackController.togglePlayPause()
+                                return SessionResult.RESULT_INFO_SKIPPED
+                            }
+                            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> {
+                                playbackController.skipNext()
+                                return SessionResult.RESULT_INFO_SKIPPED
+                            }
+                            Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> {
+                                playbackController.skipPrevious()
+                                return SessionResult.RESULT_INFO_SKIPPED
+                            }
+                        }
                     }
                 }
                 return SessionResult.RESULT_SUCCESS

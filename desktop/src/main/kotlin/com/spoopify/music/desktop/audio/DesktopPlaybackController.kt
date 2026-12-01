@@ -58,10 +58,13 @@ class DesktopPlaybackController(
     private var confirmedTrackId: String? = null
     private var pendingLinearSeekTarget: PendingSeek? = null
     private var pendingJamConfig: PendingJamConfig? = null
+    private var trackEndedInJam: Boolean = false
 
     private data class PendingSeek(val trackId: String, val positionMs: Long, val autoPlay: Boolean)
     private data class PendingJamConfig(
         val trackId: String,
+        val trackTitle: String,
+        val trackArtist: String,
         val startPosMs: Long,
         val autoPlay: Boolean,
         val playbackSpeed: Float,
@@ -233,7 +236,10 @@ class DesktopPlaybackController(
 
     fun playTrack(track: Track, contextTracks: List<Track>? = null, sourceLabel: String = "Library") {
         autoplayJob?.cancel()
-        val pendingJam = pendingJamConfig?.takeIf { it.trackId == track.id }
+        val pendingJam = pendingJamConfig?.takeIf {
+            it.trackId == track.id ||
+                (it.trackTitle.equals(track.title, ignoreCase = true) && it.trackArtist.equals(track.artist, ignoreCase = true))
+        }
         val effectiveLabel = pendingJam?.sourceLabel ?: sourceLabel
         val effectiveAutoPlay = pendingJam?.autoPlay ?: true
         val effectiveStartMs = pendingJam?.startPosMs ?: 0L
@@ -251,10 +257,10 @@ class DesktopPlaybackController(
                 sourceLabel = effectiveLabel
             )
             val active = queueManager.queue.value.getOrNull(targetIdx) ?: track
-            activateTrack(active, effectiveStartMs, effectiveAutoPlay, effectiveSpeed)
+            activateTrack(active, effectiveStartMs, effectiveAutoPlay, effectiveSpeed, isJamPayload = pendingJam != null)
         } else {
             queueManager.playImmediately(track, effectiveLabel)
-            activateTrack(track, effectiveStartMs, effectiveAutoPlay, effectiveSpeed)
+            activateTrack(track, effectiveStartMs, effectiveAutoPlay, effectiveSpeed, isJamPayload = pendingJam != null)
         }
     }
 
@@ -288,10 +294,17 @@ class DesktopPlaybackController(
         activateTrack(active, 0L, autoPlay = true, speed = currentSettings.playbackSpeed)
     }
 
-    private fun activateTrack(track: Track, startPosMs: Long, autoPlay: Boolean, speed: Float) {
+    private fun activateTrack(
+        track: Track,
+        startPosMs: Long,
+        autoPlay: Boolean,
+        speed: Float,
+        isJamPayload: Boolean = false
+    ) {
         unloadedSeekWaitJob?.cancel()
         pendingLinearSeekTarget = null
         confirmedTrackId = null
+        trackEndedInJam = false
 
         val session = GrowingDownloadRegistry.getActiveStreamSessionForTrack(track.id)
         val horizon = GrowingDownloadRegistry.getPlayableHorizonMs(track.id, track.filePath, 0L, track.durationMs)
@@ -312,8 +325,16 @@ class DesktopPlaybackController(
 
         if (session == null && !track.isLocalAudioReady(false) && track.isStreamable && onNeedStreamTrack != null) {
             player.pause()
-            if (startPosMs > 0L) {
-                pendingJamConfig = PendingJamConfig(track.id, startPosMs, autoPlay, speed, _playbackState.value.sourceLabel)
+            if (isJamPayload || isApplyingRemoteJamSync || startPosMs > 0L) {
+                pendingJamConfig = PendingJamConfig(
+                    trackId = track.id,
+                    trackTitle = track.title,
+                    trackArtist = track.artist,
+                    startPosMs = startPosMs,
+                    autoPlay = autoPlay,
+                    playbackSpeed = speed,
+                    sourceLabel = _playbackState.value.sourceLabel
+                )
             }
             onNeedStreamTrack?.invoke(track)
             return
@@ -494,6 +515,7 @@ class DesktopPlaybackController(
             return
         }
         pendingLinearSeekTarget = null
+        trackEndedInJam = false
         unloadedSeekWaitJob?.cancel()
         _playbackState.update { it.copy(positionMs = requestedMs, isBuffering = true) }
         player.seekTo(requestedMs, wantPlay)
@@ -627,8 +649,17 @@ class DesktopPlaybackController(
         val clampedPos = startPosMs.coerceAtLeast(0L)
         val clampedSpeed = playbackSpeed.coerceIn(0.5f, 2.0f)
         isApplyingRemoteJamSync = true
+        trackEndedInJam = false
         try {
-            pendingJamConfig = PendingJamConfig(track.id, clampedPos, autoPlay, clampedSpeed, sourceLabel)
+            pendingJamConfig = PendingJamConfig(
+                trackId = track.id,
+                trackTitle = track.title,
+                trackArtist = track.artist,
+                startPosMs = clampedPos,
+                autoPlay = autoPlay,
+                playbackSpeed = clampedSpeed,
+                sourceLabel = sourceLabel
+            )
             playTrack(track, contextTracks = null, sourceLabel = sourceLabel)
         } finally {
             isApplyingRemoteJamSync = false
@@ -640,13 +671,28 @@ class DesktopPlaybackController(
         try {
             val speed = playbackSpeed.coerceIn(0.5f, 2.0f)
             player.setSpeed(speed)
+            val active = queueManager.currentTrack
+            val dur = active?.durationMs ?: 0L
             if (positionMs != null) {
-                seekInternal(positionMs.coerceAtLeast(0L), forcePlay = shouldPlay)
-            } else {
-                if (shouldPlay && !player.isPlaying) player.play()
-                else if (!shouldPlay && player.isPlaying) player.pause()
+                val target = positionMs.coerceAtLeast(0L)
+                val canResumeEnded = dur <= 0L || target < (dur - 2_000L).coerceAtLeast(0L)
+                if (!trackEndedInJam || canResumeEnded) {
+                    trackEndedInJam = false
+                    seekInternal(target, forcePlay = shouldPlay)
+                }
+            } else if (!trackEndedInJam) {
+                if (shouldPlay && !player.isPlaying) {
+                    if (active != null && player.currentPositionMs() <= 0L && _playbackState.value.positionMs > 0L) {
+                        loadTrackIntoPlayer(active, _playbackState.value.positionMs, autoPlay = true, speed = speed)
+                    } else {
+                        player.play()
+                    }
+                } else if (!shouldPlay && player.isPlaying) {
+                    player.pause()
+                }
             }
-            _playbackState.update { it.copy(isPlaying = shouldPlay, playbackSpeed = speed) }
+            val finalPlaying = if (trackEndedInJam && !player.isPlaying) false else shouldPlay
+            _playbackState.update { it.copy(isPlaying = finalPlaying, playbackSpeed = speed) }
         } finally {
             isApplyingRemoteJamSync = false
         }
@@ -656,29 +702,69 @@ class DesktopPlaybackController(
         isApplyingRemoteJamSync = true
         try {
             if (positionMs != null) {
+                trackEndedInJam = false
                 seekInternal(positionMs.coerceAtLeast(0L), forcePlay = shouldPlay)
             } else if (shouldPlay != null) {
-                if (shouldPlay) player.play() else player.pause()
+                if (shouldPlay) {
+                    if (trackEndedInJam) {
+                        queueManager.currentTrack?.let { active ->
+                            trackEndedInJam = false
+                            loadTrackIntoPlayer(active, 0L, autoPlay = true, speed = _playbackState.value.playbackSpeed)
+                        }
+                    } else {
+                        player.play()
+                    }
+                } else {
+                    player.pause()
+                }
+                _playbackState.update { it.copy(isPlaying = shouldPlay) }
             }
         } finally {
             isApplyingRemoteJamSync = false
         }
     }
 
-    override fun pauseForJamUnavailableTrack() {
+    override fun pauseForJamUnavailableTrack(clearTrack: Boolean) {
         isApplyingRemoteJamSync = true
         try {
-            player.pause()
-            _playbackState.update { it.copy(isPlaying = false, isBuffering = false) }
+            if (clearTrack) {
+                trackEndedInJam = false
+                autoplayJob?.cancel()
+                unloadedSeekWaitJob?.cancel()
+                GrowingDownloadRegistry.cancelActiveStreamPlaybacks()
+                queueManager.clear()
+                player.stop(clearSource = true)
+                _playbackState.update {
+                    it.copy(
+                        currentTrack = null,
+                        positionMs = 0L,
+                        durationMs = 0L,
+                        playableLimitMs = null,
+                        isPlaying = false,
+                        isBuffering = false,
+                        streamStatusMessage = null
+                    )
+                }
+            } else {
+                player.pause()
+                _playbackState.update { it.copy(isPlaying = false, isBuffering = false) }
+            }
         } finally {
             isApplyingRemoteJamSync = false
         }
+    }
+
+    override fun onJamSessionEnded() {
+        trackEndedInJam = false
+        player.setSpeed(currentSettings.playbackSpeed)
     }
 
     private fun handleTrackNaturallyEnded() {
         val bridge = jamBridge
         val active = queueManager.currentTrack
         if (bridge != null && bridge.isJamActive() && active != null && bridge.onJamTrackEnded()) {
+            trackEndedInJam = true
+            _playbackState.update { it.copy(isPlaying = false, isBuffering = false) }
             return
         }
         val rep = currentSettings.repeatMode

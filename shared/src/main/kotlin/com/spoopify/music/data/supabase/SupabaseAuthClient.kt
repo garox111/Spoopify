@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
 
 sealed interface SignUpOutcome {
     data class SignedIn(val session: SupabaseSession) : SignUpOutcome
-    data class ConfirmationRequired(val email: String) : SignUpOutcome
+    data class ConfirmationRequired(val email: String, val resentExisting: Boolean = false) : SignUpOutcome
 }
 
 class SupabaseAuthClient(
@@ -118,8 +118,20 @@ class SupabaseAuthClient(
                     persistAndEmit(session)
                     SignUpOutcome.SignedIn(session)
                 } else {
+                    val userObj = if (root.has("user") && root.get("user").isJsonObject) {
+                        root.getAsJsonObject("user")
+                    } else {
+                        root
+                    }
+                    val identities = userObj.get("identities")?.takeIf { it.isJsonArray }?.asJsonArray
+                    val isExistingObfuscated = identities != null && identities.size() == 0
+                    if (isExistingObfuscated) {
+                        // Supabase /signup sends NO email when an unconfirmed/existing user signs up again;
+                        // explicitly trigger /resend so an unconfirmed user actually receives their email.
+                        resendConfirmation(cleanEmail).getOrThrow()
+                    }
                     _authState.value = AuthUiState.AwaitingEmailConfirmation(cleanEmail)
-                    SignUpOutcome.ConfirmationRequired(cleanEmail)
+                    SignUpOutcome.ConfirmationRequired(cleanEmail, resentExisting = isExistingObfuscated)
                 }
             }
         }

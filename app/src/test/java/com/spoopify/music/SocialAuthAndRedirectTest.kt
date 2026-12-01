@@ -454,6 +454,27 @@ class SocialAuthAndRedirectTest {
     }
 
     @Test
+    fun `duplicate signUp returning empty identities automatically triggers resendConfirmation`() = runTest {
+        val requests = CopyOnWriteArrayList<RecordedHttpReq>()
+        val baseUrl = startScriptedHttpServer(
+            responses = listOf(
+                200 to """{"id":"u1","email":"platishere1@gmail.com","identities":[]}""",
+                200 to """{}"""
+            ),
+            recorded = requests
+        )
+        val cfg = SupabaseConfig(url = baseUrl, publishableKey = "sb_pub_test")
+        val auth = SupabaseAuthClient(settingsRepository = null, config = cfg, httpClient = OkHttpClient())
+        val res = auth.signUp("platishere1@gmail.com", "secret123", "platinum1")
+        assertTrue(res.isSuccess)
+        val outcome = res.getOrThrow() as com.spoopify.music.data.supabase.SignUpOutcome.ConfirmationRequired
+        assertTrue(outcome.resentExisting)
+        assertEquals(2, requests.size)
+        assertTrue(requests[0].path.contains("/auth/v1/signup"))
+        assertTrue(requests[1].path.contains("/auth/v1/resend"))
+    }
+
+    @Test
     fun `uploadChatImage retries after 520 with a fresh UUID object path and returns public URL`() = runTest {
         val requests = CopyOnWriteArrayList<RecordedHttpReq>()
         val baseUrl = startScriptedHttpServer(

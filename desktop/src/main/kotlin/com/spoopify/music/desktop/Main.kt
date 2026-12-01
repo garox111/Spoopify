@@ -619,6 +619,9 @@ private fun SpoopifyDesktopApp(viewModel: SpoopifyDesktopViewModel) {
                                     DesktopNavSection.FRIENDS -> DesktopFriendsScreen(
                                         authState = authState,
                                         socialState = socialState,
+                                        authIsBusy = jamState.isBusy,
+                                        authErrorMessage = jamState.errorMessage,
+                                        authInfoMessage = jamState.infoMessage,
                                         onSignIn = viewModel::signInJam,
                                         onSignUp = viewModel::signUpJam,
                                         onResendConfirmation = viewModel::resendJamConfirmation,

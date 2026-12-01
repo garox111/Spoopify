@@ -854,6 +854,7 @@ class PlaybackController(
                 autoPlay = effectiveAutoPlay
             )
             if (pendingJam != null) {
+                controller.repeatMode = Player.REPEAT_MODE_OFF
                 controller.playbackParameters = PlaybackParameters(pendingJam.playbackSpeed)
             }
             onTrackBecameActive(track)
@@ -1766,6 +1767,7 @@ class PlaybackController(
 
         isApplyingRemoteJamSync = true
         try {
+            controller.repeatMode = Player.REPEAT_MODE_OFF
             if (activeStream == null &&
                 !isTrackReadyForExoPlayer(track) &&
                 track.isStreamable &&
@@ -1827,15 +1829,18 @@ class PlaybackController(
         val controller = mediaController ?: return
         isApplyingRemoteJamSync = true
         try {
+            if (controller.repeatMode != Player.REPEAT_MODE_OFF) {
+                controller.repeatMode = Player.REPEAT_MODE_OFF
+            }
             val speed = playbackSpeed.coerceIn(0.5f, 2.0f)
             if (controller.playbackParameters.speed != speed) {
                 controller.playbackParameters = PlaybackParameters(speed)
             }
             var handledRangeSeek = false
+            val active = queueManager.currentTrack
+            val dur = controller.duration.takeIf { it > 0 } ?: active?.durationMs ?: 0L
             if (positionMs != null) {
                 val clamped = positionMs.coerceAtLeast(0L)
-                val active = queueManager.currentTrack
-                val dur = controller.duration.takeIf { it > 0 } ?: active?.durationMs ?: 0L
                 val horizon = computePlayableHorizonMs(controller, active, dur)
                 val activeSession = active?.let { GrowingDownloadRegistry.getActiveStreamSessionForTrack(it.id) }
                 if (active != null &&
@@ -1858,14 +1863,22 @@ class PlaybackController(
             if (!handledRangeSeek) {
                 if (shouldPlay && !controller.isPlaying) {
                     if (controller.playbackState == Player.STATE_ENDED) {
-                        dispatchPlayerSeek(controller, controller.currentMediaItemIndex.coerceAtLeast(0), positionMs ?: 0L)
+                        // Never loop back to 0:00 if a guest finished playing the song before the room transitioned.
+                        val explicitTarget = positionMs?.coerceAtLeast(0L)
+                        val canResumeEnded = explicitTarget != null && (dur <= 0L || explicitTarget < (dur - 2_000L).coerceAtLeast(0L))
+                        if (canResumeEnded) {
+                            dispatchPlayerSeek(controller, controller.currentMediaItemIndex.coerceAtLeast(0), explicitTarget!!)
+                            controller.play()
+                        }
+                    } else {
+                        controller.play()
                     }
-                    controller.play()
                 } else if (!shouldPlay && controller.isPlaying) {
                     controller.pause()
                 }
             }
-            _playbackState.update { it.copy(isPlaying = shouldPlay, playbackSpeed = speed) }
+            val finalPlaying = if (controller.playbackState == Player.STATE_ENDED && !controller.isPlaying) false else shouldPlay
+            _playbackState.update { it.copy(isPlaying = finalPlaying, playbackSpeed = speed) }
         } finally {
             isApplyingRemoteJamSync = false
         }
@@ -1897,15 +1910,37 @@ class PlaybackController(
         }
     }
 
-    override fun pauseForJamUnavailableTrack() {
+    override fun pauseForJamUnavailableTrack(clearTrack: Boolean) {
         val controller = mediaController ?: return
         isApplyingRemoteJamSync = true
         try {
-            if (controller.isPlaying) controller.pause()
-            _playbackState.update { it.copy(isPlaying = false, isBuffering = false) }
+            if (clearTrack) {
+                GrowingDownloadRegistry.cancelActiveStreamPlaybacks()
+                controller.stop()
+                controller.clearMediaItems()
+                queueManager.clear()
+                _playbackState.update {
+                    it.copy(
+                        currentTrack = null,
+                        positionMs = 0L,
+                        durationMs = 0L,
+                        playableLimitMs = null,
+                        isPlaying = false,
+                        isBuffering = false,
+                        streamStatusMessage = null
+                    )
+                }
+            } else {
+                if (controller.isPlaying) controller.pause()
+                _playbackState.update { it.copy(isPlaying = false, isBuffering = false) }
+            }
         } finally {
             isApplyingRemoteJamSync = false
         }
+    }
+
+    override fun onJamSessionEnded() {
+        applyPlayerSettings(currentSettings)
     }
 
     fun pauseForExternalPlayer() {
@@ -1969,14 +2004,17 @@ class PlaybackController(
 
     private fun applyPlayerSettings(settings: UserSettings) {
         val controller = mediaController ?: return
-        // Only REPEAT_MODE_ONE uses native ExoPlayer single-item looping; ALL and OFF are handled by QueueManager
-        // so queues with un-downloaded online tracks advance and wrap reliably without single-item loops.
-        controller.repeatMode = if (settings.repeatMode == RepeatMode.ONE) {
+        val inJam = jamBridge?.isJamActive() == true
+        // Only REPEAT_MODE_ONE uses native ExoPlayer single-item looping outside Jams; inside Jams looping is disabled
+        // so guests never replay finished Jam songs while the host transitions.
+        controller.repeatMode = if (!inJam && settings.repeatMode == RepeatMode.ONE) {
             Player.REPEAT_MODE_ONE
         } else {
             Player.REPEAT_MODE_OFF
         }
-        controller.playbackParameters = PlaybackParameters(settings.playbackSpeed)
+        if (!inJam) {
+            controller.playbackParameters = PlaybackParameters(settings.playbackSpeed)
+        }
         val paramsBuilder = controller.trackSelectionParameters.buildUpon()
         if (settings.audioQuality.isLowBitrate) {
             paramsBuilder.setMaxAudioBitrate(settings.audioQuality.bitrateBps)

@@ -24,5 +24,6 @@ interface JamPlayerAdapter {
         playbackSpeed: Float
     )
     fun applyOptimisticJamHostControl(positionMs: Long?, shouldPlay: Boolean?)
-    fun pauseForJamUnavailableTrack()
+    fun pauseForJamUnavailableTrack(clearTrack: Boolean = false)
+    fun onJamSessionEnded() {}
 }

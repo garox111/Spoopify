@@ -64,6 +64,7 @@ class JamManager(
 
     private val rawVotes = linkedMapOf<String, JamVote>() // userId -> vote
     private var lastAppliedPlaybackSeq: Long = 0L
+    private var lastSelfAppliedSeq: Long = 0L
     private var loadedTrackSignature: String? = null
     private var resolvedTrackCache = mutableMapOf<String, Track?>()
     private var lastSeekCorrectionAtMs: Long = 0L
@@ -75,6 +76,7 @@ class JamManager(
     private var heartbeatJob: Job? = null
     private var trackLoadJob: Job? = null
     private var playbackControlJob: Job? = null
+    private var guestEndSyncJob: Job? = null
 
     init {
         playbackController.setJamBridge(this)
@@ -186,7 +188,11 @@ class JamManager(
                             _jamState.update {
                                 it.copy(
                                     isBusy = false,
-                                    infoMessage = "Verification email sent to ${outcome.email}."
+                                    infoMessage = if (outcome.resentExisting) {
+                                        "Account already created — verification email resent to ${outcome.email} (or sign in if already confirmed)."
+                                    } else {
+                                        "Verification email sent to ${outcome.email}."
+                                    }
                                 )
                             }
                         }
@@ -245,7 +251,7 @@ class JamManager(
 
     fun resendConfirmation(email: String) {
         scope.launch {
-            _jamState.update { it.copy(isBusy = true, errorMessage = null) }
+            _jamState.update { it.copy(isBusy = true, errorMessage = null, infoMessage = null) }
             val res = authClient.resendConfirmation(email)
             _jamState.update {
                 it.copy(
@@ -584,6 +590,26 @@ class JamManager(
                 val res = restClient.advanceTrack(room.id)
                 res.onSuccess { updated -> handleRoomUpdate(updated) }
             }
+        } else {
+            // Guest track finished slightly early or Realtime transition was delayed:
+            // actively poll room state shortly after natural end instead of looping old track.
+            val endedSig = room.currentTrack?.let { trackSignature(it) }
+            guestEndSyncJob?.cancel()
+            guestEndSyncJob = scope.launch {
+                for (waitMs in listOf(900L, 1800L)) {
+                    delay(waitMs)
+                    val curRoom = _jamState.value.activeRoom ?: break
+                    if (curRoom.id != room.id) break
+                    val curSig = curRoom.currentTrack?.let { trackSignature(it) }
+                    if (curSig != endedSig) break
+                    val fresh = restClient.getRoom(room.id).getOrNull() ?: continue
+                    val freshSig = fresh.currentTrack?.let { trackSignature(it) }
+                    if (freshSig != endedSig || fresh.playbackSeq > lastAppliedPlaybackSeq) {
+                        handleRoomUpdate(fresh)
+                        if (freshSig != endedSig) break
+                    }
+                }
+            }
         }
         return true
     }
@@ -684,6 +710,7 @@ class JamManager(
             res.fold(
                 onSuccess = { updated ->
                     optimisticControlUntilMs = 0L
+                    lastSelfAppliedSeq = maxOf(lastSelfAppliedSeq, updated.playbackSeq)
                     handleRoomUpdate(updated)
                 },
                 onFailure = { err ->
@@ -722,6 +749,7 @@ class JamManager(
             res.fold(
                 onSuccess = { updated ->
                     optimisticControlUntilMs = 0L
+                    lastSelfAppliedSeq = maxOf(lastSelfAppliedSeq, updated.playbackSeq)
                     handleRoomUpdate(updated)
                 },
                 onFailure = { err ->
@@ -1224,6 +1252,9 @@ class JamManager(
             return@withLock
         }
         val oldHostId = current?.hostId
+        val seqAdvanced = current == null || incoming.playbackSeq > lastAppliedPlaybackSeq
+        val incomingSig = incoming.currentTrack?.let { trackSignature(it) }
+        val trackChanged = incomingSig != loadedTrackSignature
         lastAppliedPlaybackSeq = maxOf(lastAppliedPlaybackSeq, incoming.playbackSeq)
         val voters = computeActiveVoterIds(incoming)
 
@@ -1239,6 +1270,13 @@ class JamManager(
             _jamState.update { it.copy(infoMessage = "Host transferred to $newHostName") }
         }
 
+        // Prevent the Host from self-seeking / fighting its own local playback on REST polls or self-RPC echoes.
+        // Only apply remote playback sync to Host if track changed or a guest/remote command bumped playbackSeq.
+        val isHost = _jamState.value.isHost
+        if (isHost && !trackChanged && (!seqAdvanced || incoming.playbackSeq <= lastSelfAppliedSeq)) {
+            return@withLock
+        }
+
         applyAuthoritativeRoomPlayback(incoming, forceTrackReload = false)
     }
 
@@ -1250,8 +1288,10 @@ class JamManager(
         val trackPayload = room.currentTrack
         if (trackPayload == null) {
             loadedTrackSignature = null
+            trackLoadJob?.cancel()
+            guestEndSyncJob?.cancel()
             _jamState.update { it.copy(unavailableTrackReason = null) }
-            playbackController.pauseForJamUnavailableTrack()
+            playbackController.pauseForJamUnavailableTrack(clearTrack = true)
             return
         }
 
@@ -1261,6 +1301,7 @@ class JamManager(
 
         if (forceTrackReload || loadedTrackSignature != sig) {
             loadedTrackSignature = sig
+            guestEndSyncJob?.cancel()
             trackLoadJob?.cancel()
             trackLoadJob = scope.launch {
                 val resolved = resolvePlayableTrack(trackPayload)
@@ -1271,7 +1312,7 @@ class JamManager(
                             unavailableTrackReason = "Host selected a local-only file (\"${trackPayload.title}\") that has no online stream match."
                         )
                     }
-                    playbackController.pauseForJamUnavailableTrack()
+                    playbackController.pauseForJamUnavailableTrack(clearTrack = false)
                 } else {
                     val freshRoom = _jamState.value.activeRoom ?: room
                     val freshExpected = JamPlaybackSyncCalculator.computeExpectedPositionMs(
@@ -1317,13 +1358,21 @@ class JamManager(
         }
         val now = System.currentTimeMillis()
         val drift = pb.positionMs - expectedPos
-        val needsSeek = forceImmediateSeek || JamPlaybackSyncCalculator.shouldCorrectiveSeek(
+        val dur = pb.durationMs.takeIf { it > 0L } ?: trackPayload.durationMs
+        val guestAlreadyFinishedNearEnd = !_jamState.value.isHost &&
+            !pb.isPlaying &&
+            !pb.isBuffering &&
+            dur > 0L &&
+            pb.positionMs >= (dur - 2_000L).coerceAtLeast(0L) &&
+            expectedPos >= (dur - 2_000L).coerceAtLeast(0L)
+        val allowCorrectiveSeek = !_jamState.value.isHost && !guestAlreadyFinishedNearEnd
+        val needsSeek = forceImmediateSeek || (allowCorrectiveSeek && JamPlaybackSyncCalculator.shouldCorrectiveSeek(
             localPositionMs = pb.positionMs,
             expectedPositionMs = expectedPos,
             isBuffering = pb.isBuffering,
             nowMs = now,
             lastSeekCorrectionAtMs = lastSeekCorrectionAtMs
-        )
+        ))
         if (needsSeek && System.currentTimeMillis() >= optimisticControlUntilMs) {
             lastSeekCorrectionAtMs = now
         }
@@ -1332,7 +1381,7 @@ class JamManager(
         }
         playbackController.applyRemoteJamPlaybackState(
             positionMs = if (needsSeek) expectedPos else null,
-            shouldPlay = room.isPlaying,
+            shouldPlay = if (guestAlreadyFinishedNearEnd) false else room.isPlaying,
             playbackSpeed = room.playbackSpeed
         )
         _jamState.update {
@@ -1413,9 +1462,9 @@ class JamManager(
                 pollTick++
                 val room = _jamState.value.activeRoom ?: break
 
-                // Fallback REST sync so missed WebSocket events or ended rooms always converge
-                val needsPoll = pollTick % 4 == 0 ||
-                    (_jamState.value.connectionStatus != JamConnectionStatus.CONNECTED && pollTick % 2 == 0)
+                // Fallback REST sync every 5s (2.5s when disconnected) so missed WebSocket transitions or queues converge rapidly
+                val needsPoll = pollTick % 2 == 0 ||
+                    _jamState.value.connectionStatus != JamConnectionStatus.CONNECTED
                 if (needsPoll) {
                     val roomRes = restClient.getRoom(room.id)
                     if (roomRes.isSuccess) {
@@ -1425,8 +1474,13 @@ class JamManager(
                             _jamState.update { it.copy(infoMessage = "Jam room ended") }
                             refreshPublicRooms()
                             break
-                        } else if (JamPlaybackSyncCalculator.shouldAcceptSequence(freshRoom.playbackSeq, lastAppliedPlaybackSeq)) {
-                            handleRoomUpdate(freshRoom)
+                        } else {
+                            restClient.getQueue(room.id).onSuccess { freshQueue ->
+                                _jamState.update { it.copy(queue = freshQueue) }
+                            }
+                            if (JamPlaybackSyncCalculator.shouldAcceptSequence(freshRoom.playbackSeq, lastAppliedPlaybackSeq)) {
+                                handleRoomUpdate(freshRoom)
+                            }
                         }
                     }
                 }
@@ -1441,9 +1495,16 @@ class JamManager(
                 val expected = JamPlaybackSyncCalculator.computeExpectedPositionMs(currentRoom, serverNow)
                 val drift = pb.positionMs - expected
                 val now = System.currentTimeMillis()
+                val dur = pb.durationMs.takeIf { it > 0L } ?: trackPayload.durationMs
+                val guestAtNaturalEnd = !_jamState.value.isHost &&
+                    !pb.isPlaying &&
+                    !pb.isBuffering &&
+                    dur > 0L &&
+                    pb.positionMs >= (dur - 2_000L).coerceAtLeast(0L) &&
+                    expected >= (dur - 2_000L).coerceAtLeast(0L)
 
-                // Guests gently self-correct only when drift >= threshold
-                if (!_jamState.value.isHost && JamPlaybackSyncCalculator.shouldCorrectiveSeek(
+                // Guests gently self-correct only when drift >= threshold and not already waiting at natural track end
+                if (!_jamState.value.isHost && !guestAtNaturalEnd && JamPlaybackSyncCalculator.shouldCorrectiveSeek(
                         localPositionMs = pb.positionMs,
                         expectedPositionMs = expected,
                         isBuffering = pb.isBuffering,
@@ -1546,10 +1607,14 @@ class JamManager(
         heartbeatJob = null
         trackLoadJob?.cancel()
         trackLoadJob = null
+        guestEndSyncJob?.cancel()
+        guestEndSyncJob = null
         realtimeClient.disconnect()
         rawVotes.clear()
         lastAppliedPlaybackSeq = 0L
+        lastSelfAppliedSeq = 0L
         loadedTrackSignature = null
+        playbackController.onJamSessionEnded()
         _jamState.update {
             it.copy(
                 activeRoom = null,
