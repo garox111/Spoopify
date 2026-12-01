@@ -24,13 +24,11 @@ window.SPOOPIFY_DOWNLOADS = {
     ]
   },
   windows: {
-    filename: "Spoopify-Setup.exe",
-    url: "https://github.com/garox111/Spoopify/releases/latest/download/Spoopify-Setup.exe",
+    filename: "Spoopify.exe",
+    url: "https://github.com/garox111/Spoopify/releases/latest/download/Spoopify.exe",
     assetPatterns: [
+      /^spoopify\.exe$/i,
       /^spoopify-setup.*\.exe$/i,
-      /setup.*\.exe$/i,
-      /installer.*\.exe$/i,
-      /\.msi$/i,
       /\.exe$/i
     ]
   }
