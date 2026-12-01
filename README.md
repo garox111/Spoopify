@@ -101,3 +101,4 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 # Spoopify
 # Spoopify
 # Spoopify
+# Spoopify
