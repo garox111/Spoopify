@@ -1,0 +1,18 @@
+.gradle/
+build/
+**/build/
+local.properties
+supa keys.txt
+release/
+*.apk
+*.aab
+*.ap_
+*.exe
+*.tar.gz
+spoopify-cloudflare-upload (2)/
+.idea/
+*.iml
+.DS_Store
+captures/
+*.hprof
+.cxx/

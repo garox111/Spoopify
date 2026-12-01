@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#121212">
+<title>Download Spoopify</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<script src="/downloads.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: #121212;
+    color: #ffffff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page {
+    min-height: 100svh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 32px 20px;
+  }
+  .stack {
+    width: 100%;
+    max-width: 312px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .logo {
+    width: 64px;
+    height: 64px;
+    display: block;
+    margin-bottom: 18px;
+    border-radius: 15px;
+    border: 1px solid #262626;
+  }
+  h1 {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+  .subtitle {
+    margin: 8px 0 28px;
+    font-size: 15px;
+    color: #b3b3b3;
+    line-height: 1.4;
+  }
+  .actions {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 48px;
+    padding: 12px 20px;
+    border-radius: 9999px;
+    background: #1db954;
+    color: #000000;
+    font-size: 15px;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    border: 0;
+    transition: background-color 0.14s ease;
+  }
+  .btn:hover { background: #1ed760; }
+  .btn:active { background: #1aa34a; }
+  .btn:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+  }
+  footer {
+    margin-top: 28px;
+    font-size: 12px;
+    color: #727272;
+  }
+  .deeplink-card {
+    width: 100%;
+    max-width: 420px;
+    text-align: center;
+    padding: 32px 24px;
+    border: 1px solid #282828;
+    border-radius: 16px;
+    background: #181818;
+  }
+  .deeplink-card h1 {
+    font-size: 24px;
+    margin-bottom: 10px;
+  }
+  .deeplink-card p {
+    margin: 0 0 22px;
+    color: #b3b3b3;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main class="page">
+  <section id="download-view" class="stack" aria-label="Download Spoopify">
+    <svg class="logo" viewBox="0 0 108 108" width="64" height="64" aria-hidden="true">
+      <rect width="108" height="108" rx="24" fill="#121212"/>
+      <path fill="#1DB954" d="M54,22 A32,32 0 1,0 54,86 A32,32 0 1,0 54,22 Z"/>
+      <path fill="#121212" d="M48,37 L67,33 L67,62 A7,7 0 1,1 61,56 L61,42 L48,45 L48,66 A7,7 0 1,1 42,60 L42,37 Z"/>
+    </svg>
+    <h1>Spoopify</h1>
+    <p class="subtitle">Download Spoopify.</p>
+    <div class="actions">
+      <a id="dl-linux" class="btn" href="https://github.com/garox111/Spoopify/releases/latest/download/Spoopify-Linux-x64.tar.gz" download="Spoopify-Linux-x64.tar.gz" rel="noopener">Download for Linux</a>
+      <a id="dl-android" class="btn" href="https://github.com/garox111/Spoopify/releases/latest/download/Spoopify.apk" download="Spoopify.apk" rel="noopener">Download for Android</a>
+      <a id="dl-windows" class="btn" href="https://github.com/garox111/Spoopify/releases/latest/download/Spoopify-Setup.exe" download="Spoopify-Setup.exe" rel="noopener">Download for Windows</a>
+    </div>
+    <footer id="dl-footer">v1.0.0 &middot; &copy; 2026 Spoopify</footer>
+  </section>
+
+  <section id="deeplink-view" class="deeplink-card" hidden>
+    <h1 id="title">Opening Spoopify</h1>
+    <p id="message">Redirecting to Spoopify…</p>
+    <a id="open" class="btn" href="#">Open Spoopify</a>
+  </section>
+</main>
+<script>
+(function () {
+  var parts = location.pathname.split("/").filter(Boolean);
+  var kind = parts[0] || "";
+  var id = parts[1] || "";
+  var isAuthRoute = kind === "auth"
+    || location.hash.indexOf("access_token=") !== -1
+    || location.search.indexOf("token_hash=") !== -1
+    || location.hash.indexOf("error=") !== -1;
+  var isDownloadRoute = !isAuthRoute && (kind === "" || kind === "index.html" || kind === "download");
+
+  var downloadView = document.getElementById("download-view");
+  var deeplinkView = document.getElementById("deeplink-view");
+
+  if (isDownloadRoute) {
+    var cfg = window.SPOOPIFY_DOWNLOADS || {};
+    var footerEl = document.getElementById("dl-footer");
+    var copyName = cfg.copyright || "Spoopify";
+
+    function formatVersion(raw) {
+      var clean = String(raw || cfg.version || "1.0.0").trim();
+      return clean.charAt(0).toLowerCase() === "v" ? clean : "v" + clean;
+    }
+
+    function setFooter(ver) {
+      footerEl.textContent = formatVersion(ver) + " \u00B7 \u00A9 " + new Date().getFullYear() + " " + copyName;
+    }
+
+    function applyFallback(elId, entry) {
+      var btn = document.getElementById(elId);
+      if (!btn || !entry) return;
+      if (entry.url) btn.setAttribute("href", entry.url);
+      if (entry.filename) btn.setAttribute("download", entry.filename);
+    }
+
+    function pickAsset(assets, entry) {
+      if (!Array.isArray(assets) || !entry) return null;
+      if (entry.filename) {
+        var exactName = entry.filename.toLowerCase();
+        for (var i = 0; i < assets.length; i++) {
+          if (assets[i] && assets[i].name && assets[i].name.toLowerCase() === exactName && assets[i].browser_download_url) {
+            return assets[i];
+          }
+        }
+      }
+      var patterns = Array.isArray(entry.assetPatterns) ? entry.assetPatterns : [];
+      for (var p = 0; p < patterns.length; p++) {
+        var rx = patterns[p];
+        for (var j = 0; j < assets.length; j++) {
+          var asset = assets[j];
+          if (asset && asset.name && asset.browser_download_url && rx.test(asset.name)) {
+            return asset;
+          }
+        }
+      }
+      return null;
+    }
+
+    function applyRelease(release) {
+      if (!release || typeof release !== "object") return;
+      if (release.tag_name) setFooter(release.tag_name);
+      var assets = release.assets;
+      [
+        ["dl-linux", cfg.linux],
+        ["dl-android", cfg.android],
+        ["dl-windows", cfg.windows]
+      ].forEach(function (pair) {
+        var matched = pickAsset(assets, pair[1]);
+        var btn = document.getElementById(pair[0]);
+        if (btn && matched && matched.browser_download_url) {
+          btn.setAttribute("href", matched.browser_download_url);
+          if (matched.name) btn.setAttribute("download", matched.name);
+        }
+      });
+    }
+
+    setFooter(cfg.version);
+    applyFallback("dl-linux", cfg.linux);
+    applyFallback("dl-android", cfg.android);
+    applyFallback("dl-windows", cfg.windows);
+
+    var repo = cfg.githubRepo;
+    if (repo && typeof fetch === "function") {
+      var controller = typeof AbortController === "function" ? new AbortController() : null;
+      var timer = controller ? setTimeout(function () { controller.abort(); }, 4000) : null;
+      var opts = {
+        headers: { "Accept": "application/vnd.github+json" },
+        signal: controller ? controller.signal : undefined
+      };
+      fetch("https://api.github.com/repos/" + repo + "/releases/latest", opts)
+        .then(function (res) {
+          if (res.ok) return res.json();
+          return fetch("https://api.github.com/repos/" + repo + "/releases?per_page=1", opts)
+            .then(function (listRes) { return listRes.ok ? listRes.json() : null; })
+            .then(function (list) { return Array.isArray(list) && list.length > 0 ? list[0] : null; });
+        })
+        .then(function (release) {
+          if (timer) clearTimeout(timer);
+          applyRelease(release);
+        })
+        .catch(function () {
+          if (timer) clearTimeout(timer);
+          // Fallback URLs pointing to releases/latest/download/... remain active.
+        });
+    }
+    return;
+  }
+
+  downloadView.hidden = true;
+  deeplinkView.hidden = false;
+  document.title = "Opening Spoopify…";
+
+  var titleEl = document.getElementById("title");
+  var message = document.getElementById("message");
+  var link = document.getElementById("open");
+
+  if (isAuthRoute) {
+    var hashParams = new URLSearchParams(location.hash.replace(/^#/, ""));
+    var err = hashParams.get("error_description") || hashParams.get("error");
+    if (err) {
+      titleEl.textContent = "Email Link Issue";
+      message.textContent = err;
+      link.href = "spoopify://auth/callback" + location.search + location.hash;
+      link.textContent = "Return to Spoopify";
+      return;
+    }
+    titleEl.textContent = "Email Verified";
+    message.textContent = "Opening Spoopify to complete your sign-in…";
+    var appUrl = "spoopify://auth/callback" + location.search + location.hash;
+    link.href = appUrl;
+    link.textContent = "Open Spoopify App";
+    location.replace(appUrl);
+    return;
+  }
+
+  var validSongOrPl = (kind === "song" || kind === "playlist") && !!id && /^[A-Za-z0-9_-]{4,64}$/.test(id);
+  var validJam = kind === "jam" && !!id && /^[A-Za-z0-9]{6,12}$/.test(id);
+  if (!validSongOrPl && !validJam) {
+    message.textContent = "This Spoopify link is invalid.";
+    link.style.display = "none";
+    return;
+  }
+
+  var qs = validJam ? location.search : "";
+  var normalizedId = validJam ? id.toUpperCase() : id;
+  var customUrl = "spoopify://" + kind + "/" + encodeURIComponent(normalizedId) + qs;
+  var fallbackUrl = "https://stbvqjxihectfrtaenyo.supabase.co/functions/v1/open-spoopify/" + kind + "/" + encodeURIComponent(normalizedId) + (qs ? qs + "&web=1" : "?web=1");
+  var intentUrl = "intent://" + kind + "/" + encodeURIComponent(normalizedId) + qs + "#Intent;scheme=spoopify;package=com.spoopify.music;S.browser_fallback_url=" + encodeURIComponent(fallbackUrl) + ";end";
+  var isAndroid = /Android/i.test(navigator.userAgent || "");
+  var targetUrl = isAndroid ? intentUrl : customUrl;
+  link.href = targetUrl;
+  link.textContent = "Open in Spoopify";
+  message.textContent = "Opening Spoopify… If nothing happened, tap Open in Spoopify below.";
+  location.replace(targetUrl);
+})();
+</script>
+</body>
+</html>

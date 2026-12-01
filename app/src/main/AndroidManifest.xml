@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Network access for direct audio URL imports & permitted metadata lookup -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Foreground Service for reliable background audio playback -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Media notification on Android 13+ -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Audio library scanning permissions (modern Android 13+ vs legacy <=32) -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
+    <!-- Bluetooth headset detection (Android 12+) -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+
+    <application
+        android:name=".SpoopifyApp"
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Spoopify"
+        android:usesCleartextTraffic="false">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Spoopify"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="spoopify" android:host="jam" />
+                <data android:scheme="spoopify" android:host="song" />
+                <data android:scheme="spoopify" android:host="playlist" />
+                <data android:scheme="spoopify" android:host="join" />
+                <data android:scheme="spoopify" android:host="open" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="spoopify.pages.dev" android:pathPrefix="/song" />
+                <data android:scheme="https" android:host="spoopify.pages.dev" android:pathPrefix="/playlist" />
+                <data android:scheme="https" android:host="spoopify.pages.dev" android:pathPrefix="/jam" />
+                <data android:scheme="https" android:host="spoopify.pages.dev" android:pathPrefix="/join" />
+                <data android:scheme="https" android:host="spoopify.pages.dev" android:pathPrefix="/auth" />
+                <data android:scheme="http" android:host="spoopify.pages.dev" android:pathPrefix="/song" />
+                <data android:scheme="http" android:host="spoopify.pages.dev" android:pathPrefix="/playlist" />
+                <data android:scheme="http" android:host="spoopify.pages.dev" android:pathPrefix="/jam" />
+                <data android:scheme="http" android:host="spoopify.pages.dev" android:pathPrefix="/join" />
+                <data android:scheme="http" android:host="spoopify.pages.dev" android:pathPrefix="/auth" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="stbvqjxihectfrtaenyo.supabase.co"
+                    android:pathPrefix="/functions/v1/open-spoopify/song" />
+                <data
+                    android:scheme="https"
+                    android:host="stbvqjxihectfrtaenyo.supabase.co"
+                    android:pathPrefix="/functions/v1/open-spoopify/playlist" />
+                <data
+                    android:scheme="https"
+                    android:host="stbvqjxihectfrtaenyo.supabase.co"
+                    android:pathPrefix="/functions/v1/open-spoopify/jam" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="open.spoopify" android:pathPrefix="/song" />
+                <data android:scheme="https" android:host="open.spoopify" android:pathPrefix="/playlist" />
+                <data android:scheme="https" android:host="open.spoopify" android:pathPrefix="/jam" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="spoopify.app" android:pathPrefix="/jam" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="spoopify" android:host="auth" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".audio.SpoopifyPlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+    </application>
+
+</manifest>

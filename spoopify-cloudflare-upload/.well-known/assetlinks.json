@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.spoopify.music",
+      "sha256_cert_fingerprints": [
+        "42:48:A2:2A:55:9C:7B:11:41:03:44:4D:18:9E:8A:AC:2C:04:73:CB:26:2E:CD:21:C4:EF:8A:7F:63:FC:0E:56",
+        "39:28:78:55:C6:00:78:AC:AA:BF:7F:86:57:71:FF:3F:D2:6D:D0:94:42:52:5A:F3:26:0E:34:48:3A:B8:04:39"
+      ]
+    }
+  }
+]

@@ -1,0 +1,32 @@
+-- Reference snapshot of the hardened Spoopify Jams & Social schema + RPCs on Supabase project stbvqjxihectfrtaenyo.
+-- Never store service_role, sb_secret_*, or database credentials in the Android application.
+
+-- Tables in public schema (RLS enabled, REPLICA IDENTITY FULL, supabase_realtime publication):
+--   public.jam_rooms
+--   public.jam_participants
+--   public.jam_queue
+--   public.jam_votes
+--   public.jam_messages
+--   public.profiles (unique validated normalized lowercase username ^[a-z0-9_]{3,24}$, is_online, last_seen_at)
+--   public.friend_requests (pending/accepted/rejected/cancelled with unique pending pair index)
+--   public.friendships (canonical user_low_id < user_high_id)
+--   public.direct_conversations (canonical pair + preview + timestamp)
+--   public.direct_messages (conversation_id, sender_id, sender_username, body, read_at)
+--
+-- Tables in private schema (never exposed to PostgREST / anon / authenticated):
+--   private.jam_room_secrets
+--   private.jam_bans
+--   private.jam_join_attempts
+--
+-- Realtime authorization:
+--   realtime.messages policies restrict private Broadcast & Presence topics `jam:<room_uuid>` to room members (`public.is_jam_member`).
+--
+-- RPCs (SECURITY DEFINER, SET search_path = '', EXECUTE granted strictly to authenticated):
+--   Jams: create_jam_room(...), join_jam_room(...), list_public_jams(), leave_jam(uuid), transfer_jam_host(uuid, uuid),
+--         ban_jam_participant(uuid, uuid), update_jam_room_settings(...), update_jam_playback(...), advance_jam_track(uuid, uuid),
+--         cast_skip_vote(uuid, boolean), add_jam_queue_item(uuid, jsonb, text), reorder_jam_queue(uuid, uuid[]),
+--         clear_jam_queue(uuid), heartbeat_jam(uuid, boolean), claim_host_if_disconnected(uuid), send_jam_message(uuid, text), get_server_time()
+--   Social: get_my_profile(), check_username_available(text), set_my_username(text), update_presence_heartbeat(boolean),
+--           search_users_by_username(text), send_friend_request(text), respond_friend_request(uuid, boolean),
+--           cancel_friend_request(uuid), list_friend_requests(), list_friends(), get_or_create_conversation(uuid),
+--           send_direct_message(uuid, text), mark_conversation_read(uuid)
